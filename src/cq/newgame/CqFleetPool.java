@@ -5,14 +5,19 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.ModSpecAPI;
+import com.fs.starfarer.api.campaign.FactionAPI;
+import com.fs.starfarer.api.campaign.FactionSpecAPI;
+import com.fs.starfarer.api.campaign.econ.SubmarketSpecAPI;
 import com.fs.starfarer.api.combat.ShipHullSpecAPI;
 import com.fs.starfarer.api.combat.ShipHullSpecAPI.ShipTypeHints;
 import com.fs.starfarer.api.combat.ShipVariantAPI;
 
+import cq.campaign.CqSettings;
 import cq.newgame.pure.CqStartRules;
 
 public final class CqFleetPool {
@@ -51,9 +56,16 @@ public final class CqFleetPool {
 
   public static List<Entry> build(CqStartRules.Budgets budgets) {
     List<Entry> out = new ArrayList<Entry>();
+    Set<String> sold = CqStartRules.marketRule(soldHulls());
+    if (sold == null) {
+      Global.getLogger(CqFleetPool.class).warn("Captain's Quarters: the fleet builder found no ship"
+          + " any market sells, so the lookup failed; it offers ships by its other rules alone");
+    }
+    lastSold = sold;
+    lastSoldBuilt = true;
     for (ShipHullSpecAPI spec : Global.getSettings().getAllShipHullSpecs()) {
       try {
-        CqStartRules.Hull facts = facts(spec);
+        CqStartRules.Hull facts = facts(spec, sold);
         if (!CqStartRules.fits(facts, CqStartRules.Flavour.LONE, false, budgets)
             && !CqStartRules.fits(facts, CqStartRules.Flavour.SMALL, false, budgets)) {
           continue;
@@ -80,7 +92,129 @@ public final class CqFleetPool {
     return out;
   }
 
+  private static Set<String> lastSold;
+  private static boolean lastSoldBuilt;
+
+  private static final String BLACK_MARKET = "black_market";
+
+  private static final String[] MARKET_ROLES = {
+      "combatSmall", "combatMedium", "combatLarge", "combatCapital",
+      "phaseSmall", "phaseMedium", "phaseLarge", "phaseCapital",
+      "carrierSmall", "carrierMedium", "carrierLarge",
+      "combatFreighterSmall", "combatFreighterMedium", "combatFreighterLarge",
+      "freighterSmall", "freighterMedium", "freighterLarge",
+      "tankerSmall", "tankerMedium", "tankerLarge",
+      "personnelSmall", "personnelMedium", "personnelLarge",
+      "linerSmall", "linerMedium", "linerLarge", "utility" };
+
+  public static Set<String> notSellers() {
+    return CqStartRules.notSellers(
+        CqSettings.getStringList(CqStartRules.NOT_SELLERS_KEY, Collections.<String>emptyList()),
+        Global.getSettings().getModManager().isModEnabled("nexerelin"));
+  }
+
+  static Set<String> sellers(Set<String> notSellers, List<String> failed) {
+    List<String> shown = new ArrayList<String>();
+    for (FactionSpecAPI f : Global.getSettings().getAllFactionSpecs()) {
+      try {
+        if (f != null && f.isShowInIntelTab()) {
+          shown.add(f.getId());
+        }
+      } catch (Throwable t) {
+        failed.add("faction " + idOf(f) + " (" + t + ")");
+      }
+    }
+    String blackMarket = null;
+    try {
+      for (SubmarketSpecAPI s : Global.getSettings().getAllSubmarketSpecs()) {
+        if (s != null && BLACK_MARKET.equals(s.getId())) {
+          blackMarket = s.getFactionId();
+        }
+      }
+    } catch (Throwable t) {
+      failed.add("the black market's faction (" + t + ")");
+    }
+    return CqStartRules.sellers(shown, blackMarket, notSellers);
+  }
+
+  public static Set<String> soldHulls() {
+    return soldHulls(notSellers());
+  }
+
+  public static Set<String> soldHulls(Set<String> notSellers) {
+    Set<String> out = new HashSet<String>();
+    List<String> failed = new ArrayList<String>();
+    for (String id : sellers(notSellers, failed)) {
+      Throwable first = null;
+      try {
+        FactionSpecAPI spec = Global.getSettings().getFactionSpec(id);
+        if (spec == null) {
+          continue;
+        }
+        Map<String, Float> sellFreq = spec.getShipSellFrequency();
+        FactionAPI f = Global.getSettings().createBaseFaction(id);
+        for (String role : MARKET_ROLES) {
+          Set<String> variants;
+          try {
+            variants = f.getVariantsForRole(role);
+          } catch (Throwable t) {
+            first = first == null ? t : first;
+            continue;
+          }
+          if (variants == null) {
+            continue;
+          }
+          for (String v : variants) {
+            try {
+              if (v == null || v.endsWith("_wing")) {
+                continue;
+              }
+              ShipHullSpecAPI k = Global.getSettings().getVariant(v).getHullSpec();
+              if (k.hasTag("no_sell") || k.hasTag(CqStartRules.MILITARY_MARKET_ONLY)) {
+                continue;
+              }
+              Float m = sellFreq == null ? null : sellFreq.get(k.getHullId());
+              if (m != null && m.floatValue() <= 0f) {
+                continue;
+              }
+              out.add(k.isDefaultDHull() && k.getDParentHullId() != null ? k.getDParentHullId()
+                  : k.getHullId());
+            } catch (Throwable t) {
+              first = first == null ? t : first;
+            }
+          }
+        }
+      } catch (Throwable t) {
+        first = first == null ? t : first;
+      }
+      if (first != null) {
+        failed.add("faction " + id + " (" + first + ")");
+      }
+    }
+    for (String line : failed) {
+      Global.getLogger(CqFleetPool.class).warn("Captain's Quarters: the fleet builder could not read"
+          + " which ships " + line + " sells; those ships may be missing from the picker");
+    }
+    return out;
+  }
+
+  private static String idOf(FactionSpecAPI f) {
+    try {
+      return f.getId();
+    } catch (Throwable t) {
+      return "?";
+    }
+  }
+
   public static CqStartRules.Hull facts(ShipHullSpecAPI spec) {
+    if (!lastSoldBuilt) {
+      lastSold = CqStartRules.marketRule(soldHulls());
+      lastSoldBuilt = true;
+    }
+    return facts(spec, lastSold);
+  }
+
+  public static CqStartRules.Hull facts(ShipHullSpecAPI spec, Set<String> sold) {
     Set<String> hints = new HashSet<String>();
     for (ShipTypeHints h : spec.getHints()) {
       hints.add(h.name());
@@ -99,7 +233,7 @@ public final class CqFleetPool {
     return new CqStartRules.Hull(spec.getHullId(), spec.getHullSize().name(),
         Math.round(spec.getBaseValue()), new HashSet<String>(spec.getTags()), hints,
         builtIns == null ? null : new HashSet<String>(builtIns), spec.isDefaultDHull(), spec.isDHull(),
-        baseTags);
+        baseTags, CqStartRules.soldAtMarket(spec.getHullId(), sold));
   }
 
   public static String source(ShipHullSpecAPI spec) {

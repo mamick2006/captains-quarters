@@ -108,9 +108,12 @@ public final class CqStartRules {
     public final boolean defaultDHull;
     public final boolean dHull;
     public final Set<String> baseHullTags;
+    public final boolean soldAtMarket;
 
     public Hull(String id, String size, int baseValue, Set<String> tags, Set<String> hints,
-        Set<String> builtInMods, boolean defaultDHull, boolean dHull, Set<String> baseHullTags) {
+        Set<String> builtInMods, boolean defaultDHull, boolean dHull, Set<String> baseHullTags,
+        boolean soldAtMarket) {
+      this.soldAtMarket = soldAtMarket;
       this.id = id;
       this.size = size;
       this.baseValue = baseValue;
@@ -163,8 +166,55 @@ public final class CqStartRules {
     if (h.baseValue <= 0) {
       return "no value";
     }
+    if (!h.soldAtMarket || h.tags.contains(MILITARY_MARKET_ONLY)) {
+      return NOT_SOLD;
+    }
     return null;
   }
+
+  public static final String NOT_SELLERS_KEY = "cq_fleet_builder_not_sellers";
+  public static final String PLAYER_FACTION = "player";
+  public static final String INDEPENDENT = "independent";
+
+  public static Set<String> notSellers(Iterable<String> listed, boolean nexerelin) {
+    Set<String> out = new HashSet<String>();
+    if (nexerelin || listed == null) {
+      return out;
+    }
+    for (String id : listed) {
+      if (id != null) {
+        out.add(id);
+      }
+    }
+    return out;
+  }
+
+  public static Set<String> marketRule(Set<String> sold) {
+    return sold == null || sold.isEmpty() ? null : sold;
+  }
+
+  public static boolean soldAtMarket(String hullId, Set<String> rule) {
+    return rule == null || rule.contains(hullId);
+  }
+
+  public static Set<String> sellers(Iterable<String> shown, String blackMarketFaction,
+      Set<String> notSellers) {
+    Set<String> out = new java.util.LinkedHashSet<String>();
+    for (String id : shown) {
+      if (id != null && !PLAYER_FACTION.equals(id)
+          && (notSellers == null || !notSellers.contains(id))) {
+        out.add(id);
+      }
+    }
+    out.add(INDEPENDENT);
+    if (blackMarketFaction != null && !blackMarketFaction.isEmpty()) {
+      out.add(blackMarketFaction);
+    }
+    return out;
+  }
+
+  public static final String NOT_SOLD = "not sold at any market";
+  public static final String MILITARY_MARKET_ONLY = "req_military";
 
   private static final String[] SPECIAL_TAGS = {
       "no_dealer", "no_sell", "no_dealer_restricted", "no_drop" };

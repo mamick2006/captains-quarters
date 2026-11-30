@@ -1,3 +1,9 @@
+v2.0.2
+Save compatible. Can be added to existing saves.
+
+- The Survival Mode start that lets you choose your ships now only offers ships sold on open or black markets.
+- Furnishings no longer overfill your cargo or fuel.
+
 v2.0.1
 Save compatible. Can be added to existing saves.
 

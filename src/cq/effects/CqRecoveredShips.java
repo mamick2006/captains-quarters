@@ -9,6 +9,7 @@ import com.fs.starfarer.api.campaign.BaseCampaignEventListener;
 import com.fs.starfarer.api.campaign.CampaignClockAPI;
 import com.fs.starfarer.api.campaign.CampaignEventListener;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
+import com.fs.starfarer.api.campaign.CargoAPI;
 import com.fs.starfarer.api.campaign.InteractionDialogAPI;
 import com.fs.starfarer.api.campaign.SectorAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
@@ -303,6 +304,16 @@ public final class CqRecoveredShips {
     };
   }
 
+  private static CqRecoveryMath.CargoGive cargoGive(final CargoAPI fleetCargo) {
+    return new CqRecoveryMath.CargoGive() {
+      @Override
+      public long give(CqRecoveryMath.CargoRow row) {
+        CommoditySpecAPI commodity = Global.getSettings().getCommoditySpec(row.commodity);
+        return commodity == null ? 0 : CqGive.commodity(fleetCargo, commodity, row.units);
+      }
+    };
+  }
+
   private static List<String> paidBy(CqRecoveryMath.Ship ship, List<Source> rows,
       List<CqRecoveryMath.Row> owed, float hullGain, float crGain, int dmodsOff) {
     List<String> ids = new ArrayList<String>();
@@ -342,17 +353,13 @@ public final class CqRecoveredShips {
         CqDmods.hullUnrestorable(spec), CqDmods.variantUnrestorable(variant));
     List<CqRecoveryMath.Row> rolled = owedTo(member.getId(), rows);
     CqRecoveryMath.Benefit owed = CqRecoveryMath.total(ship, rolled);
-    List<CqRecoveryMath.CargoRow> cargo = cargoRows.isEmpty()
-        ? new ArrayList<CqRecoveryMath.CargoRow>()
-        : CqRecoveryMath.cargo(ship, cargoRows, cargoClock());
-    if (owed.isNone() && cargo.isEmpty()) {
-      return;
-    }
     CampaignFleetAPI playerFleet = Global.getSector().getPlayerFleet();
-    if (playerFleet != null) {
-      for (CqRecoveryMath.CargoRow row : cargo) {
-        playerFleet.getCargo().addCommodity(row.commodity, row.units);
-      }
+    List<CqRecoveryMath.CargoRow> given = cargoRows.isEmpty() || playerFleet == null
+        ? new ArrayList<CqRecoveryMath.CargoRow>()
+        : CqRecoveryMath.cargo(ship, cargoRows, cargoClock(),
+            cargoGive(playerFleet.getCargo()));
+    if (owed.isNone() && given.isEmpty()) {
+      return;
     }
 
     int dmodsOff = CqDmods.remove(member, dmods, owed.dmods, CqRecoveryMath.MIN_DMODS_LEFT);
@@ -380,10 +387,10 @@ public final class CqRecoveredShips {
     }
 
     List<String> paidBy = paidBy(ship, rows, rolled, hullGain, crGain, dmodsOff);
-    for (CqRecoveryMath.CargoRow row : cargo) {
+    for (CqRecoveryMath.CargoRow row : given) {
       paidBy.add(row.id);
     }
-    say(member, hullGain, crGain, dmodsOff, cargo, paidBy, dialog);
+    say(member, hullGain, crGain, dmodsOff, given, paidBy, dialog);
   }
 
   private static void say(FleetMemberAPI member, float hullGain, float crGain, int dmodsOff,

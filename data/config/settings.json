@@ -260,6 +260,17 @@
 	"cq_fleet_budget_one_ship": 40000,
 	"cq_fleet_budget_small_fleet": 44000,
 
+	# The fleet builder offers only ships an open or black market can sell, and every faction
+	# shown in the intel tab counts as a seller. These shown factions hold no market of either
+	# kind in the standard sector and sell through shops of their own, so their ships do not
+	# count. With Nexerelin enabled the list is skipped, since its random sector gives them
+	# markets. Another mod can add its own faction ids here (arrays merge). independent and the
+	# black market's faction are always sellers.
+	"cq_fleet_builder_not_sellers": [
+		"nightcross",           # Nightcross Armory (sells at na_market_nca and na_market_aria)
+		"armaarmatura_pirates", # Arma Armatura's MRC (sells at armaa_mrcMarket)
+	],
+
 	# ============================================================
 	# Per-item magnitudes.
 	#

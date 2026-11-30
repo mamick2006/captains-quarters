@@ -232,15 +232,24 @@ public final class CqRecoveryMath {
     return daysSince == null || daysSince.floatValue() >= RECOVERY_CARGO_DAYS;
   }
 
-  public static List<CargoRow> cargo(Ship ship, List<CargoRow> rows, CargoClock clock) {
-    List<CargoRow> paid = new ArrayList<CargoRow>();
+  public interface CargoGive {
+    long give(CargoRow row);
+  }
+
+  public static List<CargoRow> cargo(Ship ship, List<CargoRow> rows, CargoClock clock,
+      CargoGive give) {
+    List<CargoRow> given = new ArrayList<CargoRow>();
     for (CargoRow row : rows) {
       if (row.units > 0 && inGroup(row.group, ship) && cargoDue(clock.daysSincePaid(row.id))) {
-        clock.paid(row.id);
-        paid.add(row);
+        long units = give.give(row);
+        if (units > 0) {
+          clock.paid(row.id);
+          given.add(units == row.units ? row
+              : new CargoRow(row.id, row.group, row.commodity, (int) units));
+        }
       }
     }
-    return paid;
+    return given;
   }
 
   public static final class Ledger {

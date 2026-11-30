@@ -324,7 +324,10 @@ public final class CqMonthEnd {
     if (units <= 0) {
       return;
     }
-    fleet.getCargo().addCommodity(spec.getId(), units);
+    units = CqGive.commodity(fleet.getCargo(), spec, units);
+    if (units <= 0) {
+      return;
+    }
     String name = CqEffectText.commodityWords(spec.getId());
     lines.add(CqStrings.effects("month_end_yield", Misc.getWithDGS(units),
         name.isEmpty() ? spec.getLowerCaseName() : name));
